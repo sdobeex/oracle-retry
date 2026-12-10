@@ -3,7 +3,13 @@ name: Tentativi Oracle
 on:
   schedule:
     - cron: "*/5 * * * *"   # ogni 5 minuti (GitHub a volte ritarda di qualche minuto)
+    - cron: "17 8 * * *"    # ogni giorno alle 9:17 italiane: tentativo + messaggio "sono ancora attivo"
   workflow_dispatch:         # permette di lanciarlo a mano dal pulsante "Run workflow"
+    inputs:
+      prova_discord:
+        description: "Manda anche un messaggio di prova su Discord"
+        type: boolean
+        default: false
 
 permissions:
   actions: write   # serve solo per disattivarsi da solo quando ha finito
@@ -24,6 +30,7 @@ jobs:
           python-version: "3.12"
       - run: pip install --quiet oci
       - id: prova
+        continue-on-error: true
         run: python retry.py
         env:
           OCI_USER: ${{ secrets.OCI_USER }}
@@ -38,3 +45,16 @@ jobs:
         run: gh workflow disable tentativi.yml --repo "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Avvisi su Discord
+        if: always()
+        run: python3 notifiche.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          ESITO: ${{ steps.prova.outcome }}
+          EVENTO: ${{ github.event_name }}
+          CRON: ${{ github.event.schedule }}
+          PROVA: ${{ inputs.prova_discord }}
+      - name: Segna il tentativo come fallito se c'e' stato un errore
+        if: steps.prova.outcome == 'failure'
+        run: exit 1
