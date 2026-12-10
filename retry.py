@@ -10,13 +10,28 @@ import urllib.request
 
 import oci
 
-STACK = os.environ["OCI_STACK"]
+def sistema_chiave(testo):
+    """Rimette in ordine la chiave privata incollata nei Secrets: righe a capo di Windows,
+    spazi al posto degli a capo, la riga "OCI_API_KEY" che Oracle aggiunge in fondo al file."""
+    testo = testo.replace("\r", "").strip()
+    m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", testo, re.S)
+    if not m:
+        sys.exit("OCI_KEY non sembra una chiave: devono esserci anche le righe -----BEGIN e -----END.")
+    tipo = m.group(1)
+    if "PUBLIC" in tipo:
+        sys.exit("In OCI_KEY e' stata incollata la chiave PUBBLICA: serve quella PRIVATA (il file .pem scaricato per primo).")
+    corpo = re.sub(r"\s+", "", m.group(2))
+    righe = [corpo[i:i + 64] for i in range(0, len(corpo), 64)]
+    return f"-----BEGIN {tipo}-----\n" + "\n".join(righe) + f"\n-----END {tipo}-----\n"
+
+
+STACK = os.environ["OCI_STACK"].strip()
 CONFIG = {
-    "user": os.environ["OCI_USER"],
-    "tenancy": os.environ["OCI_TENANCY"],
-    "fingerprint": os.environ["OCI_FINGERPRINT"],
-    "region": os.environ["OCI_REGION"],
-    "key_content": os.environ["OCI_KEY"],
+    "user": os.environ["OCI_USER"].strip(),
+    "tenancy": os.environ["OCI_TENANCY"].strip(),
+    "fingerprint": os.environ["OCI_FINGERPRINT"].strip(),
+    "region": os.environ["OCI_REGION"].strip(),
+    "key_content": sistema_chiave(os.environ["OCI_KEY"]),
 }
 M = oci.resource_manager.models
 
