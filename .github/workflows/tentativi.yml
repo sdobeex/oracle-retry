@@ -1,29 +1,28 @@
 name: Tentativi Oracle
-# I giri programmati partono da soli ogni 5 minuti; i log sono nel tab Actions. ok
+# Ogni giro resta acceso circa 5 ore e mezza, riprova ogni 5 minuti e poi ne lancia un altro da solo.
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"   # ogni 5 minuti (GitHub a volte ritarda di qualche minuto)
-    - cron: "17 8 * * *"    # ogni giorno alle 9:17 italiane: tentativo + messaggio "sono ancora attivo"
-  workflow_dispatch:         # permette di lanciarlo a mano dal pulsante "Run workflow"
+  workflow_dispatch:         # avvio a mano dal pulsante "Run workflow" (e rilancio automatico)
     inputs:
       prova_discord:
         description: "Manda anche un messaggio di prova su Discord"
         type: boolean
         default: false
+  schedule:
+    - cron: "*/5 * * * *"   # riserva: un singolo tentativo, se un giorno GitHub la fa partire
 
 permissions:
-  actions: write   # serve solo per disattivarsi da solo quando ha finito
+  actions: write   # per rilanciarsi da solo e per disattivarsi quando ha finito
   contents: read
 
 concurrency:
-  group: oracle
+  group: oracle            # mai due giri insieme
   cancel-in-progress: false
 
 jobs:
   prova:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 355
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,9 +30,10 @@ jobs:
           python-version: "3.12"
       - run: pip install --quiet oci
       - id: prova
-        continue-on-error: true
         run: python retry.py
         env:
+          MINUTI: ${{ github.event_name == 'workflow_dispatch' && '330' || '0' }}
+          PROVA: ${{ inputs.prova_discord }}
           OCI_USER: ${{ secrets.OCI_USER }}
           OCI_TENANCY: ${{ secrets.OCI_TENANCY }}
           OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
@@ -46,16 +46,10 @@ jobs:
         run: gh workflow disable tentativi.yml --repo "${{ github.repository }}"
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Avvisi su Discord
-        if: always()
-        run: python3 notifiche.py
+      - name: Lancia il giro successivo
+        if: always() && github.event_name == 'workflow_dispatch' && steps.prova.outputs.stop != 'true'
+        run: |
+          if [ "${{ steps.prova.outcome }}" != "success" ]; then sleep 120; fi
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/tentativi.yml/dispatches" -f ref=main
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
-          ESITO: ${{ steps.prova.outcome }}
-          EVENTO: ${{ github.event_name }}
-          CRON: ${{ github.event.schedule }}
-          PROVA: ${{ inputs.prova_discord }}
-      - name: Segna il tentativo come fallito se c'e' stato un errore
-        if: steps.prova.outcome == 'failure'
-        run: exit 1
+          GH_TOKEN: ${{ github.token }}
