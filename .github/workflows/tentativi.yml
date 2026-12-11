@@ -1,5 +1,5 @@
 name: Tentativi Oracle
-# I giri programmati partono da soli ogni 5 minuti; i log sono nel tab Actions.
+# I giri programmati partono da soli ogni 5 minuti; i log sono nel tab Actions. ok
 
 on:
   schedule:
